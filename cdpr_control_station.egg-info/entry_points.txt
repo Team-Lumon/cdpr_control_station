@@ -1,0 +1,2 @@
+[console_scripts]
+cdpr-control-station = main:main

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cdpr-control-station"
+version = "0.1.0"
+description = "Desktop control station for a cable-driven parallel robot"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.24",
+    "PySide6-Essentials>=6.6",
+    "pyqtgraph>=0.13",
+    "pyserial>=3.5",
+]
+
+[project.scripts]
+cdpr-control-station = "main:main"
+
+[tool.setuptools]
+py-modules = ["main"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["core*", "ui*"]
