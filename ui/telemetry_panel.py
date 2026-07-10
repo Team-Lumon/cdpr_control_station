@@ -1,7 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QGroupBox, QHBoxLayout, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QGroupBox, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout,
     QHeaderView
 )
 
@@ -24,6 +24,7 @@ class TelemetryPanel(QGroupBox):
         self.pose_table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.pose_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.pose_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.pose_table.setMaximumWidth(480)
         for i, axis in enumerate(POSE_KEYS):
             self.pose_table.setItem(i, 0, QTableWidgetItem(axis))
             self.pose_table.setItem(i, 1, QTableWidgetItem("-"))
@@ -37,17 +38,17 @@ class TelemetryPanel(QGroupBox):
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.setMaximumWidth(480)
         for i in range(6):
             self.table.setItem(i, 0, QTableWidgetItem(f"Cable {i+1}"))
 
         legend = QLabel("Tension warning thresholds: slack < 3 N, high > 40 N")
         legend.setStyleSheet("color:#93a4b8; font-size:11px;")
 
-        row = QHBoxLayout()
-        row.addWidget(self.pose_table, 1)
-        row.addWidget(self.table, 2)
         layout = QVBoxLayout(self)
-        layout.addLayout(row)
+        layout.setSpacing(6)
+        layout.addWidget(self.pose_table)
+        layout.addWidget(self.table)
         layout.addWidget(legend)
 
     def update_status(self, pkt: dict):

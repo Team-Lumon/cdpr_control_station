@@ -4,7 +4,7 @@ import time
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QDoubleSpinBox, QGroupBox, QHBoxLayout, QLabel, QMainWindow,
-    QPushButton, QScrollArea, QSplitter, QVBoxLayout, QWidget
+    QPushButton, QSplitter, QTabWidget, QVBoxLayout, QWidget
 )
 
 from core.protocol import ProtocolBuilder
@@ -15,7 +15,6 @@ from core.telemetry_logger import TelemetryLogger
 from ui.connection_panel import ConnectionPanel
 from ui.console_panel import ConsolePanel
 from ui.jog_panel import JogPanel
-from ui.plot_panel import PlotPanel
 from ui.pose_panel import PosePanel
 from ui.safety_panel import SafetyPanel
 from ui.state_panel import StatePanel
@@ -52,7 +51,6 @@ class MainWindow(QMainWindow):
         self.jog_panel = JogPanel()
         self.pose_panel = PosePanel()
         self.telemetry_panel = TelemetryPanel()
-        self.plot_panel = PlotPanel(samples=500)
         self.console_panel = ConsolePanel()
 
         self.heartbeat_timer = QTimer(self)
@@ -127,30 +125,36 @@ class MainWindow(QMainWindow):
         top.addWidget(self.state_panel, 2)
         root.addLayout(top)
 
-        left_inner = QWidget()
-        left_layout = QVBoxLayout(left_inner)
-        left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(8)
-        for w in (self.setup_panel, self.safety_panel, self.jog_panel, self.pose_panel):
-            left_layout.addWidget(w)
-        left_layout.addStretch(1)
-        left_scroll = QScrollArea()
-        left_scroll.setWidget(left_inner)
-        left_scroll.setWidgetResizable(True)
-        left_scroll.setMinimumWidth(380)
-        left_scroll.setMaximumWidth(520)
+        control_host = QWidget()
+        control_host.setMinimumWidth(620)
+        control_tabs = QTabWidget(control_host)
+        control_tabs.addTab(self.setup_panel, "Setup")
+        control_tabs.addTab(self.safety_panel, "Safety")
+        control_tabs.addTab(self.jog_panel, "Jog")
+        control_tabs.addTab(self.pose_panel, "Pose")
+        control_tabs.setDocumentMode(True)
+        control_tabs.setUsesScrollButtons(False)
+        control_tabs.setElideMode(Qt.ElideNone)
+
+        control_layout = QVBoxLayout(control_host)
+        control_layout.setContentsMargins(0, 0, 0, 0)
+        control_layout.setSpacing(0)
+        control_layout.addWidget(control_tabs)
 
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(8)
+        self.telemetry_panel.setMaximumWidth(420)
+        self.telemetry_panel.setMinimumWidth(360)
+        self.telemetry_panel.setMaximumHeight(520)
         right_layout.addWidget(self.telemetry_panel, 0)
-        right_layout.addWidget(self.plot_panel, 1)
+        right_layout.addStretch(1)
 
         main_splitter = QSplitter(Qt.Horizontal)
-        main_splitter.addWidget(left_scroll)
+        main_splitter.addWidget(control_host)
         main_splitter.addWidget(right)
-        main_splitter.setSizes([430, 930])
+        main_splitter.setSizes([980, 320])
         main_splitter.setChildrenCollapsible(False)
 
         vertical_splitter = QSplitter(Qt.Vertical)
@@ -257,7 +261,6 @@ class MainWindow(QMainWindow):
             self.apply_state(msg.get("state"))
             self.state_panel.set_status(msg.get("armed"), msg.get("fault"))
             self.telemetry_panel.update_status(msg)
-            self.plot_panel.update_status(msg)
             self.logger.log(msg)
         elif typ == "FAULT":
             self.apply_state(RobotState.FAULT)
