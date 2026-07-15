@@ -1,13 +1,13 @@
 import csv
 import json
 import os
+import socket
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QTabWidget
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 
 from core.protocol import ProtocolBuilder, encode_packet, decode_line
 from core.telemetry_logger import TelemetryLogger
+from core.udp_worker import UdpCoordinateWorker, format_coordinate
 from ui.main_window import MainWindow
 
 
@@ -67,40 +68,65 @@ class TelemetryLoggerTests(unittest.TestCase):
         self.assertEqual(rows[0]["tension_6"], "17")
 
 
-class MainWindowSimulatorTests(unittest.TestCase):
+class UdpCoordinateWorkerTests(unittest.TestCase):
+    def test_coordinate_format_matches_esp32_receiver(self):
+        self.assertEqual(
+            format_coordinate({"x": 150.25, "y": 85.0, "z": 0.0}),
+            "(150.25,85.0,0.0)",
+        )
+
+    def test_move_pose_sends_xyz_datagram(self):
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        receiver.bind(("127.0.0.1", 0))
+        receiver.settimeout(1.0)
+        host, port = receiver.getsockname()
+        worker = UdpCoordinateWorker()
+        try:
+            worker.connect_port(host, port)
+            worker.send_command({
+                "cmd": "MOVE_POSE",
+                "pose": {"x": 1.25, "y": -2.0, "z": 0.3, "roll": 1.0},
+            })
+            payload, _sender = receiver.recvfrom(255)
+        finally:
+            worker.disconnect_port()
+            receiver.close()
+        self.assertEqual(payload, b"(1.25,-2.0,0.3)")
+
+
+class MinimalUdpWindowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         cls.app = QApplication.instance() or QApplication(sys.argv)
 
-    def test_simulator_connect_move_and_disconnect_stop_logging(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            window = MainWindow()
-            window.logger = TelemetryLogger(tmp)
-            window.connect_backend("SIMULATOR", 115200, True)
+    def test_minimal_screen_sends_xyz_and_excludes_full_station_panels(self):
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        receiver.bind(("127.0.0.1", 0))
+        receiver.settimeout(1.0)
+        host, port = receiver.getsockname()
+        window = MainWindow()
+        try:
+            self.assertEqual(window.findChildren(QTabWidget), [])
+            self.assertFalse(hasattr(window, "safety_panel"))
+            self.assertFalse(hasattr(window, "telemetry_panel"))
+            self.assertFalse(hasattr(window, "console_panel"))
+            self.assertEqual(set(window.pose_panel.fields), {"x", "y", "z"})
 
-            def start_sequence():
-                window.start_logging()
-                window.send_command(
-                    window.protocol.move_pose(
-                        {"x": 0.02, "y": -0.01, "z": 0.32, "roll": 0.01, "pitch": 0, "yaw": 0.02},
-                        0.05,
-                    )
-                )
-
-            def finish():
-                window.disconnect_backend()
-                self.app.quit()
-
-            QTimer.singleShot(100, start_sequence)
-            QTimer.singleShot(900, finish)
-            self.app.exec()
-
-            self.assertFalse(window.connected)
-            self.assertFalse(window.logger.active)
-            csv_files = list(Path(tmp).glob("cdpr_telemetry_*.csv"))
-            self.assertEqual(len(csv_files), 1)
-            self.assertGreater(len(csv_files[0].read_text(encoding="utf-8").splitlines()), 2)
+            window.connect_udp(host, port)
+            self.assertTrue(window.connected)
+            self.assertTrue(window.pose_panel.send_btn.isEnabled())
+            window.pose_panel.fields["x"].setValue(2.5)
+            window.pose_panel.fields["y"].setValue(-1.0)
+            window.pose_panel.fields["z"].setValue(0.75)
+            window.pose_panel.send_btn.click()
+            payload, _sender = receiver.recvfrom(255)
+        finally:
+            window.disconnect_udp()
+            receiver.close()
+        self.assertEqual(payload, b"(2.5,-1.0,0.75)")
+        self.assertEqual(window.last_payload_label.text(), "(2.5,-1.0,0.75)")
+        self.assertFalse(window.connected)
 
 
 if __name__ == "__main__":

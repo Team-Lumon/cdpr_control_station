@@ -119,4 +119,38 @@ QLabel#metricValue {
     color: #f3f6fa;
     font-weight: 700;
 }
+QLabel#screenTitle {
+    color: #d7e8ff;
+    font-size: 24px;
+    font-weight: 700;
+    padding: 4px;
+}
+QLabel#screenSubtitle {
+    color: #93a4b8;
+    font-size: 11px;
+}
+QLabel#payloadPreview {
+    background: #0b1118;
+    color: #9fd0ff;
+    border: 1px solid #263241;
+    border-radius: 6px;
+    padding: 9px;
+    font-family: Consolas, Cascadia Mono, monospace;
+}
+QLabel#lastPayload {
+    color: #b9ffd6;
+    font-size: 22px;
+    font-weight: 700;
+    font-family: Consolas, Cascadia Mono, monospace;
+    padding: 6px;
+}
+QLabel#udpWarning {
+    background: #6b1d1d;
+    color: #ffffff;
+    border: 2px solid #ff6b6b;
+    border-radius: 7px;
+    padding: 12px;
+    font-size: 13px;
+    font-weight: 800;
+}
 """
