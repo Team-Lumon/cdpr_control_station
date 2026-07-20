@@ -87,13 +87,44 @@ class UdpCoordinateWorkerTests(unittest.TestCase):
             worker.connect_port(host, port)
             worker.send_command({
                 "cmd": "MOVE_POSE",
-                "pose": {"x": 1.25, "y": -2.0, "z": 0.3, "roll": 1.0},
+                "coordinates": [
+                    {"x": 1.25, "y": -2.0, "z": 0.3},
+                    {"x": 1.5, "y": -2.5, "z": 0.35},
+                ],
             })
             payload, _sender = receiver.recvfrom(255)
         finally:
             worker.disconnect_port()
             receiver.close()
-        self.assertEqual(payload, b"(1.25,-2.0,0.3)")
+        decoded = json.loads(payload.decode("utf-8"))
+        self.assertEqual(decoded["cmd"], "MOVE_POSE")
+        self.assertEqual(decoded["coordinates"][0], {"x": 1.25, "y": -2.0, "z": 0.3})
+        self.assertEqual(len(decoded["coordinates"]), 2)
+
+    def test_calibrate_sends_three_coordinate_datagram(self):
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        receiver.bind(("127.0.0.1", 0))
+        receiver.settimeout(1.0)
+        host, port = receiver.getsockname()
+        worker = UdpCoordinateWorker()
+        try:
+            worker.connect_port(host, port)
+            worker.send_command({
+                "cmd": "CALIBRATE",
+                "coordinates": [
+                    {"x": 0.0, "y": 0.0, "z": 0.0},
+                    {"x": 0.1, "y": 0.2, "z": 0.3},
+                    {"x": 0.4, "y": 0.5, "z": 0.6},
+                    {"x": 0.7, "y": 0.8, "z": 0.9},
+                ],
+            })
+            payload, _sender = receiver.recvfrom(255)
+        finally:
+            worker.disconnect_port()
+            receiver.close()
+        decoded = json.loads(payload.decode("utf-8"))
+        self.assertEqual(decoded["cmd"], "CALIBRATE")
+        self.assertEqual(len(decoded["coordinates"]), 4)
 
     def test_mock_receiver_accepts_and_validates_app_payload(self):
         self.assertEqual(parse_coordinate("(150.25,85.0,0.0)"), (150.25, 85.0, 0.0))
@@ -122,22 +153,57 @@ class MinimalUdpWindowTests(unittest.TestCase):
             self.assertFalse(hasattr(window, "safety_panel"))
             self.assertFalse(hasattr(window, "telemetry_panel"))
             self.assertFalse(hasattr(window, "console_panel"))
-            self.assertEqual(set(window.pose_panel.fields), {"x", "y", "z"})
+            self.assertEqual(len(window.pose_panel.points), 1)
+            self.assertTrue(hasattr(window.pose_panel, "calibrate_btn"))
+
+            window.pose_panel.add_coordinate_row()
+            window.pose_panel.add_coordinate_row()
+            self.assertEqual(len(window.pose_panel.points), 3)
 
             window.connect_udp(host, port)
             self.assertTrue(window.connected)
             self.assertTrue(window.pose_panel.send_btn.isEnabled())
-            window.pose_panel.fields["x"].setValue(2.5)
-            window.pose_panel.fields["y"].setValue(-1.0)
-            window.pose_panel.fields["z"].setValue(0.75)
+            window.pose_panel.points[0]["x"].setValue(2.5)
+            window.pose_panel.points[0]["y"].setValue(-1.0)
+            window.pose_panel.points[0]["z"].setValue(0.75)
+            window.pose_panel.points[1]["x"].setValue(3.5)
+            window.pose_panel.points[1]["y"].setValue(-2.0)
+            window.pose_panel.points[1]["z"].setValue(1.75)
+            window.pose_panel.points[2]["x"].setValue(4.5)
+            window.pose_panel.points[2]["y"].setValue(-3.0)
+            window.pose_panel.points[2]["z"].setValue(2.75)
             window.pose_panel.send_btn.click()
             payload, _sender = receiver.recvfrom(255)
         finally:
             window.disconnect_udp()
             receiver.close()
-        self.assertEqual(payload, b"(2.5,-1.0,0.75)")
-        self.assertEqual(window.last_payload_label.text(), "(2.5,-1.0,0.75)")
+        decoded = json.loads(payload.decode("utf-8"))
+        self.assertEqual(decoded["cmd"], "MOVE_POSE")
+        self.assertEqual(len(decoded["coordinates"]), 3)
+        self.assertEqual(window.last_payload_label.text(), payload.decode("utf-8").strip())
         self.assertFalse(window.connected)
+
+    def test_window_can_send_more_than_three_coordinates(self):
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        receiver.bind(("127.0.0.1", 0))
+        receiver.settimeout(1.0)
+        host, port = receiver.getsockname()
+        window = MainWindow()
+        try:
+            for _ in range(4):
+                if len(window.pose_panel.points) < 4:
+                    window.pose_panel.add_coordinate_row()
+            window.connect_udp(host, port)
+            window.pose_panel.points[3]["x"].setValue(9.0)
+            window.pose_panel.points[3]["y"].setValue(8.0)
+            window.pose_panel.points[3]["z"].setValue(7.0)
+            window.pose_panel.send_btn.click()
+            payload, _sender = receiver.recvfrom(255)
+        finally:
+            window.disconnect_udp()
+            receiver.close()
+        decoded = json.loads(payload.decode("utf-8"))
+        self.assertEqual(len(decoded["coordinates"]), 4)
 
 
 if __name__ == "__main__":

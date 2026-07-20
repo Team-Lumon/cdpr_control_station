@@ -81,7 +81,7 @@ class MainWindow(QMainWindow):
 
         self.connection_panel.connect_requested.connect(self.connect_udp)
         self.connection_panel.disconnect_requested.connect(self.disconnect_udp)
-        self.pose_panel.coordinate_requested.connect(self.send_coordinates)
+        self.pose_panel.command_requested.connect(self.send_command)
 
     def connect_udp(self, host: str, port: int):
         self.disconnect_udp()
@@ -113,11 +113,11 @@ class MainWindow(QMainWindow):
         self.connection_panel.set_connected(False)
         self.pose_panel.set_send_enabled(False)
 
-    def send_coordinates(self, coordinates: dict):
+    def send_command(self, command: dict):
         if self.worker is None or not self.connected:
             self.on_error("Connect the UDP link before sending")
             return
-        self.worker.send_command({"cmd": "MOVE_POSE", "pose": coordinates})
+        self.worker.send_command(command)
 
     def on_sent(self, payload: str):
         self.last_payload_label.setText(payload)

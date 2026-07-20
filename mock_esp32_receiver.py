@@ -1,6 +1,7 @@
 """Local stand-in for the current ESP32 UDP coordinate receiver."""
 
 import argparse
+import json
 import math
 import socket
 
@@ -32,28 +33,65 @@ def serve(host: str, port: int, once: bool = False):
         while True:
             data, sender = receiver.recvfrom(255)
             payload = data.decode("utf-8", errors="replace").strip()
-            try:
-                x, y, z = parse_coordinate(payload)
-            except ValueError as exc:
+            parsed = _parse_payload(payload)
+            if parsed is None:
                 print(
-                    f"[INVALID] {sender[0]}:{sender[1]} -> {payload!r} ({exc})",
+                    f"[INVALID] {sender[0]}:{sender[1]} -> {payload!r} (unsupported payload)",
                     flush=True,
                 )
                 continue
+            kind, value = parsed
             if payload == last_payload:
                 print(f"[FILTERED] Duplicate packet: {payload}", flush=True)
                 continue
             last_payload = payload
-            print(
-                f"[RECEIVED NEW COORD] X={x:g}, Y={y:g}, Z={z:g} | raw={payload}",
-                flush=True,
-            )
+            if kind == "single":
+                x, y, z = value
+                print(
+                    f"[RECEIVED NEW COORD] X={x:g}, Y={y:g}, Z={z:g} | raw={payload}",
+                    flush=True,
+                )
+            else:
+                command, coordinates = value
+                formatted = ", ".join(
+                    f"({x:g},{y:g},{z:g})" for x, y, z in coordinates
+                )
+                print(
+                    f"[RECEIVED {command}] coordinates=[{formatted}] | raw={payload}",
+                    flush=True,
+                )
             if once:
                 break
     except KeyboardInterrupt:
         print("\nMock receiver stopped.", flush=True)
     finally:
         receiver.close()
+
+
+def _parse_payload(payload: str):
+    try:
+        command = json.loads(payload)
+    except json.JSONDecodeError:
+        try:
+            return "single", parse_coordinate(payload)
+        except ValueError:
+            return None
+    if not isinstance(command, dict):
+        return None
+    if command.get("cmd") not in {"MOVE_POSE", "CALIBRATE"}:
+        return None
+    coordinates = command.get("coordinates")
+    if not isinstance(coordinates, list) or not coordinates:
+        return None
+    parsed_coordinates = []
+    for point in coordinates:
+        if not isinstance(point, dict):
+            return None
+        try:
+            parsed_coordinates.append(parse_coordinate(f"({point['x']},{point['y']},{point['z']})"))
+        except (KeyError, ValueError, TypeError):
+            return None
+    return "array", (command["cmd"], parsed_coordinates)
 
 
 def main():
