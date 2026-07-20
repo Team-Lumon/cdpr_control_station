@@ -3,9 +3,6 @@ import socket
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-from core.protocol import encode_packet
-
-
 def format_coordinate(pose: dict) -> str:
     """Format an XYZ pose for the current ESP32 UDP receiver."""
     values = []
@@ -17,6 +14,30 @@ def format_coordinate(pose: dict) -> str:
             raise ValueError(f"Coordinate {axis} must be finite")
         values.append(str(value))
     return f"({','.join(values)})"
+
+
+def _validated_coordinate_triplet(pose, index: int) -> list[float]:
+    if not isinstance(pose, (list, tuple)) or len(pose) != 3:
+        raise ValueError(f"Coordinate {index} must be an array of three values")
+    values = []
+    for axis_index, value in enumerate(pose, start=1):
+        numeric_value = float(value)
+        if not math.isfinite(numeric_value):
+            raise ValueError(f"Coordinate {axis_index} in point {index} must be finite")
+        values.append(numeric_value)
+    return values
+
+
+def _format_coordinate_triplet(pose, index: int) -> str:
+    values = _validated_coordinate_triplet(pose, index)
+    return f"{{{values[0]},{values[1]},{values[2]}}}"
+
+
+def format_coordinate_list(coordinates) -> str:
+    parts = []
+    for index, pose in enumerate(coordinates, start=1):
+        parts.append(_format_coordinate_triplet(pose, index))
+    return f"[{','.join(parts)}]"
 
 
 class UdpCoordinateWorker(QObject):
@@ -68,37 +89,25 @@ class UdpCoordinateWorker(QObject):
         if self._socket is None or self._target is None:
             self.error.emit("UDP coordinate link is not ready")
             return
-        if command.get("cmd") not in {"MOVE_POSE", "CALIBRATE"}:
-            self.error.emit(
-                f"ESP32 UDP firmware only supports MOVE_POSE/CALIBRATE coordinate arrays; rejected {command.get('cmd', 'unknown command')}"
-            )
-            return
         try:
-            payload = self._format_packet(command)
-            self._socket.sendto(payload, self._target)
-            self.raw_sent.emit(payload.decode("utf-8").rstrip("\n"))
+            payload = self._format_payload(command)
+            self._socket.sendto(payload.encode("utf-8"), self._target)
+            self.raw_sent.emit(payload)
         except (OSError, TypeError, ValueError) as exc:
             self.error.emit(f"UDP send failed: {exc}")
 
-    def _format_packet(self, command: dict) -> bytes:
-        coordinates = command.get("coordinates")
-        if not isinstance(coordinates, list) or not coordinates:
-            raise ValueError("Expected one or more coordinates")
-        cleaned = []
-        for index, pose in enumerate(coordinates, start=1):
-            if not isinstance(pose, dict):
-                raise ValueError(f"Coordinate {index} must be an object")
-            cleaned.append({axis: self._validated_coordinate(pose, axis, index) for axis in ("x", "y", "z")})
-        packet = {"cmd": command["cmd"], "coordinates": cleaned}
-        return encode_packet(packet)
-
-    def _validated_coordinate(self, pose: dict, axis: str, index: int) -> float:
-        if axis not in pose:
-            raise ValueError(f"Missing coordinate {axis} in point {index}")
-        value = float(pose[axis])
-        if not math.isfinite(value):
-            raise ValueError(f"Coordinate {axis} in point {index} must be finite")
-        return value
+    def _format_payload(self, command: dict) -> str:
+        cmd = command.get("cmd")
+        if cmd == "r":
+            return "r"
+        if cmd == "c":
+            return "c"
+        if cmd == "coords":
+            coordinates = command.get("coordinates")
+            if not isinstance(coordinates, list) or not coordinates:
+                raise ValueError("Expected one or more coordinates")
+            return format_coordinate_list(coordinates)
+        raise ValueError(f"Unsupported command: {cmd}")
 
     def _close_socket(self):
         if self._socket is not None:

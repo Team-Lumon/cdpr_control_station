@@ -43,7 +43,7 @@ class ProtocolBuilder:
 
     def move_pose(self, pose: dict, speed: float) -> dict:
         clean = {k: float(pose[k]) for k in POSE_KEYS}
-        p = self._base("MOVE_POSE")
+        p = self._base("r")
         p.update(pose=clean, speed=float(speed))
         return p
 

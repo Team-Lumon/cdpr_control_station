@@ -86,22 +86,19 @@ class UdpCoordinateWorkerTests(unittest.TestCase):
         try:
             worker.connect_port(host, port)
             worker.send_command({
-                "cmd": "MOVE_POSE",
+                "cmd": "coords",
                 "coordinates": [
-                    {"x": 1.25, "y": -2.0, "z": 0.3},
-                    {"x": 1.5, "y": -2.5, "z": 0.35},
+                    [1.25, -2.0, 0.3],
+                    [1.5, -2.5, 0.35],
                 ],
             })
             payload, _sender = receiver.recvfrom(255)
         finally:
             worker.disconnect_port()
             receiver.close()
-        decoded = json.loads(payload.decode("utf-8"))
-        self.assertEqual(decoded["cmd"], "MOVE_POSE")
-        self.assertEqual(decoded["coordinates"][0], {"x": 1.25, "y": -2.0, "z": 0.3})
-        self.assertEqual(len(decoded["coordinates"]), 2)
+        self.assertEqual(payload.decode("utf-8"), "[{1.25,-2.0,0.3},{1.5,-2.5,0.35}]")
 
-    def test_calibrate_sends_three_coordinate_datagram(self):
+    def test_calibrate_sends_command_only_datagram(self):
         receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         receiver.bind(("127.0.0.1", 0))
         receiver.settimeout(1.0)
@@ -110,21 +107,13 @@ class UdpCoordinateWorkerTests(unittest.TestCase):
         try:
             worker.connect_port(host, port)
             worker.send_command({
-                "cmd": "CALIBRATE",
-                "coordinates": [
-                    {"x": 0.0, "y": 0.0, "z": 0.0},
-                    {"x": 0.1, "y": 0.2, "z": 0.3},
-                    {"x": 0.4, "y": 0.5, "z": 0.6},
-                    {"x": 0.7, "y": 0.8, "z": 0.9},
-                ],
+                "cmd": "c",
             })
             payload, _sender = receiver.recvfrom(255)
         finally:
             worker.disconnect_port()
             receiver.close()
-        decoded = json.loads(payload.decode("utf-8"))
-        self.assertEqual(decoded["cmd"], "CALIBRATE")
-        self.assertEqual(len(decoded["coordinates"]), 4)
+        self.assertEqual(payload.decode("utf-8"), "c")
 
     def test_mock_receiver_accepts_and_validates_app_payload(self):
         self.assertEqual(parse_coordinate("(150.25,85.0,0.0)"), (150.25, 85.0, 0.0))
@@ -154,6 +143,7 @@ class MinimalUdpWindowTests(unittest.TestCase):
             self.assertFalse(hasattr(window, "telemetry_panel"))
             self.assertFalse(hasattr(window, "console_panel"))
             self.assertEqual(len(window.pose_panel.points), 1)
+            self.assertTrue(hasattr(window.pose_panel, "run_btn"))
             self.assertTrue(hasattr(window.pose_panel, "calibrate_btn"))
 
             window.pose_panel.add_coordinate_row()
@@ -177,9 +167,7 @@ class MinimalUdpWindowTests(unittest.TestCase):
         finally:
             window.disconnect_udp()
             receiver.close()
-        decoded = json.loads(payload.decode("utf-8"))
-        self.assertEqual(decoded["cmd"], "MOVE_POSE")
-        self.assertEqual(len(decoded["coordinates"]), 3)
+        self.assertEqual(payload.decode("utf-8"), "[{2.5,-1.0,0.75},{3.5,-2.0,1.75},{4.5,-3.0,2.75}]")
         self.assertEqual(window.last_payload_label.text(), payload.decode("utf-8").strip())
         self.assertFalse(window.connected)
 
@@ -202,8 +190,7 @@ class MinimalUdpWindowTests(unittest.TestCase):
         finally:
             window.disconnect_udp()
             receiver.close()
-        decoded = json.loads(payload.decode("utf-8"))
-        self.assertEqual(len(decoded["coordinates"]), 4)
+        self.assertEqual(payload.decode("utf-8"), "[{0.0,0.0,0.0},{0.0,0.0,0.0},{0.0,0.0,0.0},{9.0,8.0,7.0}]")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,3 @@
-import json
-
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton,
@@ -45,12 +43,16 @@ class PosePanel(QGroupBox):
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
         self.send_btn = QPushButton("SEND COORDS")
+        self.run_btn = QPushButton("RUN")
         self.calibrate_btn = QPushButton("CALIBRATE")
         self.send_btn.setMinimumHeight(48)
+        self.run_btn.setMinimumHeight(48)
         self.calibrate_btn.setMinimumHeight(48)
         self.send_btn.clicked.connect(self._emit_coordinates)
+        self.run_btn.clicked.connect(self._emit_run)
         self.calibrate_btn.clicked.connect(self._emit_calibrate)
         buttons.addWidget(self.send_btn)
+        buttons.addWidget(self.run_btn)
         buttons.addWidget(self.calibrate_btn)
         layout.addLayout(buttons)
 
@@ -124,23 +126,26 @@ class PosePanel(QGroupBox):
             if label is not None:
                 label.setText(f"P{index + 1}")
 
-    def coordinates(self) -> list[dict]:
+    def coordinates(self) -> list[list[float]]:
         return [
-            {axis: field.value() for axis, field in point.items()}
+            [point["x"].value(), point["y"].value(), point["z"].value()]
             for point in self.points
         ]
 
     def _payload_preview(self) -> str:
-        return json.dumps({"coordinates": self.coordinates()}, separators=(",", ":"))
+        return f"{self.coordinates()}"
 
     def _update_preview(self, _value=None):
         self.preview_label.setText(f"Payload preview: {self._payload_preview()}")
 
     def _emit_coordinates(self):
-        self.command_requested.emit({"cmd": "MOVE_POSE", "coordinates": self.coordinates()})
+        self.command_requested.emit({"cmd": "coords", "coordinates": self.coordinates()})
+
+    def _emit_run(self):
+        self.command_requested.emit({"cmd": "r"})
 
     def _emit_calibrate(self):
-        self.command_requested.emit({"cmd": "CALIBRATE", "coordinates": self.coordinates()})
+        self.command_requested.emit({"cmd": "c"})
 
     def set_send_enabled(self, enabled: bool):
         self.send_btn.setEnabled(enabled)

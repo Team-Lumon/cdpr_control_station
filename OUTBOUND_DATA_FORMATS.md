@@ -15,76 +15,65 @@ The app does not currently wait for an ACK or status reply before showing a send
 
 ## Command Payloads
 
-The current UI sends JSON commands with a `cmd` field and a `coordinates` array.
+The current UI sends raw text commands and a plain coordinate list format.
 
-### MOVE_POSE
+### r
 
 Used for sending one or more coordinate points.
 
-```json
-{
-  "cmd": "MOVE_POSE",
-  "coordinates": [
-    {"x": 1.25, "y": -2.0, "z": 0.3},
-    {"x": 1.5, "y": -2.5, "z": 0.35}
-  ]
-}
+```text
+[{1.25,-2.0,0.3},{1.5,-2.5,0.35}]
 ```
 
 Rules:
 
-- `coordinates` must be a non-empty array
-- each entry must be an object with numeric `x`, `y`, and `z` values
-- values are transmitted as floating-point numbers
+- the command is the raw character `r`
+- values are transmitted as floating-point numbers inside curly-brace triplets
 - the number of points is not fixed; you can add as many coordinate rows as needed in the UI
 
-### CALIBRATE
+### c
 
 Used to send the same coordinate-array shape with a calibrate command.
 
-```json
-{
-  "cmd": "CALIBRATE",
-  "coordinates": [
-    {"x": 0.0, "y": 0.0, "z": 0.0},
-    {"x": 0.1, "y": 0.2, "z": 0.3}
-  ]
-}
+```text
+c
 ```
 
-This uses the same validation rules as `MOVE_POSE`.
+This command does not carry coordinates. It is a raw text command.
 
 ## UI Data Entry Shape
 
 The coordinate editor is row-based.
 
 - Each row represents one point
-- Each point has `x`, `y`, and `z` fields
+- Each point has `x`, `y`, and `z` fields in the UI, but the payload serializes them as `{x,y,z}` inside a plain list string
 - The UI includes an `Add Coordinate` button to append more rows
 - Rows can be removed from the panel
 
-When you press `SEND COORDS`, the UI serializes every visible coordinate row into the outbound JSON payload.
+When you press `SEND COORDS`, the UI serializes every visible coordinate row into a plain text list like `[{0.3,0.4,0.5},{0.7,0.8,0.9}]`.
 
-When you press `CALIBRATE`, the UI sends the same coordinate list with `cmd` set to `CALIBRATE`.
+When you press `RUN`, the UI sends the raw text command `r`.
+
+When you press `CALIBRATE`, the UI sends the raw text command `c`.
 
 ## Example Datagrams
 
 ### Single point payload
 
-```json
-{"cmd":"MOVE_POSE","coordinates":[{"x":2.5,"y":-1.0,"z":0.75}]}
+```text
+[{2.5,-1.0,0.75}]
 ```
 
 ### Multi-point payload
 
-```json
-{"cmd":"MOVE_POSE","coordinates":[{"x":2.5,"y":-1.0,"z":0.75},{"x":3.5,"y":-2.0,"z":1.75},{"x":4.5,"y":-3.0,"z":2.75}]}
+```text
+[{2.5,-1.0,0.75},{3.5,-2.0,1.75},{4.5,-3.0,2.75}]
 ```
 
 ### Calibrate payload
 
-```json
-{"cmd":"CALIBRATE","coordinates":[{"x":0.0,"y":0.0,"z":0.0},{"x":0.1,"y":0.2,"z":0.3}]}
+```text
+c
 ```
 
 ## Validation
@@ -93,9 +82,9 @@ The sender rejects invalid payloads before sending them over the socket.
 
 - Host must not be empty
 - Port must be between 1 and 65535
-- `cmd` must be `MOVE_POSE` or `CALIBRATE`
-- `coordinates` must be a non-empty array
-- each coordinate must contain finite `x`, `y`, and `z` values
+- `r` and `c` are raw one-character commands
+- coordinate lists must be a non-empty array-like text payload
+- each coordinate must contain exactly three finite numeric values
 
 ## Local Test Receiver
 
