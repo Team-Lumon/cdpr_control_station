@@ -4,6 +4,25 @@ from PySide6.QtWidgets import (
 )
 
 
+def parse_endpoint(text: str, default_port: int) -> tuple[str, int]:
+    """Accept either a plain IPv4/hostname or a convenient host:port value."""
+    endpoint = text.strip()
+    if not endpoint:
+        raise ValueError("Enter an ESP32 IP address")
+    host = endpoint
+    port = int(default_port)
+    if endpoint.count(":") == 1:
+        possible_host, possible_port = endpoint.rsplit(":", 1)
+        if possible_port.isdigit():
+            host = possible_host.strip()
+            port = int(possible_port)
+    if not host:
+        raise ValueError("Enter an ESP32 IP address")
+    if not 1 <= port <= 65535:
+        raise ValueError("UDP port must be between 1 and 65535")
+    return host, port
+
+
 class ConnectionPanel(QGroupBox):
     connect_requested = Signal(str, int)
     disconnect_requested = Signal()
@@ -12,7 +31,7 @@ class ConnectionPanel(QGroupBox):
         super().__init__("ESP32 UDP Link")
         self.setMinimumHeight(112)
         self.host_input = QLineEdit("192.168.4.1")
-        self.host_input.setPlaceholderText("ESP32 IP address")
+        self.host_input.setPlaceholderText("127.0.0.1 or 127.0.0.1:4210")
         self.port_input = QSpinBox()
         self.port_input.setRange(1, 65535)
         self.port_input.setValue(4210)
@@ -41,11 +60,14 @@ class ConnectionPanel(QGroupBox):
         self.set_connected(False)
 
     def _request_connect(self):
-        host = self.host_input.text().strip()
-        if not host:
-            self.set_status("Enter an ESP32 IP address", ready=False)
+        try:
+            host, port = parse_endpoint(self.host_input.text(), self.port_input.value())
+        except ValueError as exc:
+            self.set_status(str(exc), ready=False)
             return
-        self.connect_requested.emit(host, self.port_input.value())
+        self.host_input.setText(host)
+        self.port_input.setValue(port)
+        self.connect_requested.emit(host, port)
 
     def set_connected(self, connected: bool):
         self.host_input.setEnabled(not connected)

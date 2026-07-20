@@ -16,6 +16,8 @@ if str(ROOT) not in sys.path:
 from core.protocol import ProtocolBuilder, encode_packet, decode_line
 from core.telemetry_logger import TelemetryLogger
 from core.udp_worker import UdpCoordinateWorker, format_coordinate
+from mock_esp32_receiver import parse_coordinate
+from ui.connection_panel import parse_endpoint
 from ui.main_window import MainWindow
 
 
@@ -92,6 +94,15 @@ class UdpCoordinateWorkerTests(unittest.TestCase):
             worker.disconnect_port()
             receiver.close()
         self.assertEqual(payload, b"(1.25,-2.0,0.3)")
+
+    def test_mock_receiver_accepts_and_validates_app_payload(self):
+        self.assertEqual(parse_coordinate("(150.25,85.0,0.0)"), (150.25, 85.0, 0.0))
+        with self.assertRaises(ValueError):
+            parse_coordinate("150.25,85.0")
+
+    def test_connection_accepts_host_with_port(self):
+        self.assertEqual(parse_endpoint("127.0.0.1:4210", 9999), ("127.0.0.1", 4210))
+        self.assertEqual(parse_endpoint("192.168.4.1", 4210), ("192.168.4.1", 4210))
 
 
 class MinimalUdpWindowTests(unittest.TestCase):

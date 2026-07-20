@@ -70,6 +70,16 @@ The app transmits one UTF-8 UDP datagram in this exact format:
 
 `UDP ready` only means the local socket is available. UDP and the current ESP32 sketch do not confirm that a packet was received or acted upon.
 
+## Test without an ESP32
+
+Start the included mock receiver in a separate terminal:
+
+```bash
+uv run python mock_esp32_receiver.py
+```
+
+In the control station, change the ESP32 IP to `127.0.0.1`, keep port `4210`, and click `Connect`. You can also enter `127.0.0.1:4210` directly; the screen separates the host and port automatically. Every valid `SEND XYZ` datagram appears in the mock receiver terminal. It also validates the payload and filters consecutive duplicates like the current ESP32 sketch.
+
 ## Other communication methods
 
 UDP is the current screen, not the only communication method the project can develop. The repository retains the serial JSON worker, protocol builder, simulator, robot-state logic, telemetry logger, and richer UI panels as building blocks. Future branches or screens can add USB serial, bidirectional UDP, TCP, WebSocket, CAN, ROS 2, or other transports without treating this minimal screen as the permanent system architecture.

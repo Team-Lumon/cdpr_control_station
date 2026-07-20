@@ -1,0 +1,69 @@
+"""Local stand-in for the current ESP32 UDP coordinate receiver."""
+
+import argparse
+import math
+import socket
+
+
+def parse_coordinate(payload: str) -> tuple[float, float, float]:
+    text = payload.strip()
+    if not (text.startswith("(") and text.endswith(")")):
+        raise ValueError("expected surrounding parentheses")
+    parts = [part.strip() for part in text[1:-1].split(",")]
+    if len(parts) != 3 or not all(parts):
+        raise ValueError("expected exactly three comma-separated values")
+    values = tuple(float(part) for part in parts)
+    if not all(math.isfinite(value) for value in values):
+        raise ValueError("coordinates must be finite")
+    return values
+
+
+def serve(host: str, port: int, once: bool = False):
+    receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    receiver.bind((host, port))
+    last_payload = None
+    print("==================================================", flush=True)
+    print("       Mock ESP32 UDP Receiver Active", flush=True)
+    print("==================================================", flush=True)
+    print(f"Listening on {host}:{port}", flush=True)
+    print("Set the control-station ESP32 IP to 127.0.0.1", flush=True)
+    print("Press Ctrl+C to stop.\n", flush=True)
+    try:
+        while True:
+            data, sender = receiver.recvfrom(255)
+            payload = data.decode("utf-8", errors="replace").strip()
+            try:
+                x, y, z = parse_coordinate(payload)
+            except ValueError as exc:
+                print(
+                    f"[INVALID] {sender[0]}:{sender[1]} -> {payload!r} ({exc})",
+                    flush=True,
+                )
+                continue
+            if payload == last_payload:
+                print(f"[FILTERED] Duplicate packet: {payload}", flush=True)
+                continue
+            last_payload = payload
+            print(
+                f"[RECEIVED NEW COORD] X={x:g}, Y={y:g}, Z={z:g} | raw={payload}",
+                flush=True,
+            )
+            if once:
+                break
+    except KeyboardInterrupt:
+        print("\nMock receiver stopped.", flush=True)
+    finally:
+        receiver.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=4210)
+    parser.add_argument("--once", action="store_true", help="Exit after one valid packet")
+    args = parser.parse_args()
+    serve(args.host, args.port, once=args.once)
+
+
+if __name__ == "__main__":
+    main()
