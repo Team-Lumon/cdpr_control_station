@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 
 from core.protocol import ProtocolBuilder, encode_packet, decode_line
 from core.telemetry_logger import TelemetryLogger
-from core.udp_worker import UdpCoordinateWorker, format_coordinate
+from core.udp_worker import UdpCoordinateWorker, format_coordinate, format_coordinate_list
 from mock_esp32_receiver import parse_coordinate
 from ui.connection_panel import parse_endpoint
 from ui.main_window import MainWindow
@@ -88,15 +88,15 @@ class UdpCoordinateWorkerTests(unittest.TestCase):
             worker.send_command({
                 "cmd": "coords",
                 "coordinates": [
-                    [1.25, -2.0, 0.3],
-                    [1.5, -2.5, 0.35],
+                    [0.25, -0.5, 0.3],
+                    [0.5, -0.75, 0.35],
                 ],
             })
             payload, _sender = receiver.recvfrom(255)
         finally:
             worker.disconnect_port()
             receiver.close()
-        self.assertEqual(payload.decode("utf-8"), "[{1.25,-2.0,0.3},{1.5,-2.5,0.35}]")
+        self.assertEqual(payload.decode("utf-8"), "[{0.25,-0.5,0.3},{0.5,-0.75,0.35}]")
 
     def test_calibrate_sends_command_only_datagram(self):
         receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -131,66 +131,67 @@ class MinimalUdpWindowTests(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         cls.app = QApplication.instance() or QApplication(sys.argv)
 
-    def test_minimal_screen_sends_xyz_and_excludes_full_station_panels(self):
-        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        receiver.bind(("127.0.0.1", 0))
-        receiver.settimeout(1.0)
-        host, port = receiver.getsockname()
+    def test_dashboard_has_home_and_soft_limited_coordinates(self):
         window = MainWindow()
         try:
-            self.assertEqual(window.findChildren(QTabWidget), [])
-            self.assertFalse(hasattr(window, "safety_panel"))
-            self.assertFalse(hasattr(window, "telemetry_panel"))
-            self.assertFalse(hasattr(window, "console_panel"))
+            self.assertTrue(hasattr(window, "console_panel"))
+            self.assertTrue(hasattr(window, "home_btn"))
             self.assertEqual(len(window.pose_panel.points), 1)
-            self.assertTrue(hasattr(window.pose_panel, "run_btn"))
-            self.assertTrue(hasattr(window.pose_panel, "calibrate_btn"))
-
-            window.pose_panel.add_coordinate_row()
-            window.pose_panel.add_coordinate_row()
-            self.assertEqual(len(window.pose_panel.points), 3)
-
-            window.connect_udp(host, port)
-            self.assertTrue(window.connected)
-            self.assertTrue(window.pose_panel.send_btn.isEnabled())
-            window.pose_panel.points[0]["x"].setValue(2.5)
-            window.pose_panel.points[0]["y"].setValue(-1.0)
-            window.pose_panel.points[0]["z"].setValue(0.75)
-            window.pose_panel.points[1]["x"].setValue(3.5)
-            window.pose_panel.points[1]["y"].setValue(-2.0)
-            window.pose_panel.points[1]["z"].setValue(1.75)
-            window.pose_panel.points[2]["x"].setValue(4.5)
-            window.pose_panel.points[2]["y"].setValue(-3.0)
-            window.pose_panel.points[2]["z"].setValue(2.75)
-            window.pose_panel.send_btn.click()
-            payload, _sender = receiver.recvfrom(255)
+            for axis in ("x", "y", "z"):
+                field = window.pose_panel.points[0][axis]
+                self.assertEqual(field.minimum(), -1.0)
+                self.assertEqual(field.maximum(), 1.0)
+            self.assertFalse(window.home_btn.isEnabled())
+            self.assertFalse(window.run_btn.isEnabled())
         finally:
-            window.disconnect_udp()
-            receiver.close()
-        self.assertEqual(payload.decode("utf-8"), "[{2.5,-1.0,0.75},{3.5,-2.0,1.75},{4.5,-3.0,2.75}]")
-        self.assertEqual(window.last_payload_label.text(), payload.decode("utf-8").strip())
-        self.assertFalse(window.connected)
+            window.close()
 
-    def test_window_can_send_more_than_three_coordinates(self):
+    def test_home_sends_sentinel_coordinate(self):
         receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         receiver.bind(("127.0.0.1", 0))
         receiver.settimeout(1.0)
         host, port = receiver.getsockname()
         window = MainWindow()
         try:
-            for _ in range(4):
-                if len(window.pose_panel.points) < 4:
-                    window.pose_panel.add_coordinate_row()
             window.connect_udp(host, port)
-            window.pose_panel.points[3]["x"].setValue(9.0)
-            window.pose_panel.points[3]["y"].setValue(8.0)
-            window.pose_panel.points[3]["z"].setValue(7.0)
+            self.assertTrue(window.home_btn.isEnabled())
+            window.home_btn.click()
+            payload, _sender = receiver.recvfrom(255)
+        finally:
+            window.disconnect_udp()
+            receiver.close()
+        self.assertEqual(payload.decode("utf-8"), "[{-1.0,-1.0,-1.0}]")
+
+    def test_coordinate_send_uses_normal_float_format(self):
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        receiver.bind(("127.0.0.1", 0))
+        receiver.settimeout(1.0)
+        host, port = receiver.getsockname()
+        window = MainWindow()
+        try:
+            window.connect_udp(host, port)
+            point = window.pose_panel.points[0]
+            point["x"].setValue(1.0)
+            point["y"].setValue(-0.5)
+            point["z"].setValue(0.25)
             window.pose_panel.send_btn.click()
             payload, _sender = receiver.recvfrom(255)
         finally:
             window.disconnect_udp()
             receiver.close()
-        self.assertEqual(payload.decode("utf-8"), "[{0.0,0.0,0.0},{0.0,0.0,0.0},{0.0,0.0,0.0},{9.0,8.0,7.0}]")
+        self.assertEqual(payload.decode("utf-8"), "[{1.0,-0.5,0.25}]")
+
+
+class SoftLimitTests(unittest.TestCase):
+    def test_transport_rejects_coordinate_above_soft_limit(self):
+        with self.assertRaises(ValueError):
+            format_coordinate_list([[1.01, 0.0, 0.0]])
+
+    def test_transport_accepts_limit_boundaries(self):
+        self.assertEqual(
+            format_coordinate_list([[-1.0, 1.0, 0.0]]),
+            "[{-1.0,1.0,0.0}]",
+        )
 
 
 if __name__ == "__main__":

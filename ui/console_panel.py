@@ -1,34 +1,51 @@
-import json
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLineEdit, QPushButton, QTextEdit, QVBoxLayout
+from datetime import datetime
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QPushButton, QTextEdit, QVBoxLayout,
+)
 
 
-class ConsolePanel(QGroupBox):
-    raw_command_requested = Signal(dict)
-
+class ConsolePanel(QFrame):
     def __init__(self):
-        super().__init__("Serial Console")
-        self.text = QTextEdit(); self.text.setReadOnly(True); self.text.setMaximumHeight(170)
-        self.input = QLineEdit(); self.input.setPlaceholderText('{"cmd":"GET_STATUS"}')
-        self.send_btn = QPushButton("Send Raw JSON")
-        self.clear_btn = QPushButton("Clear")
-        row = QHBoxLayout(); row.addWidget(self.input, 1); row.addWidget(self.send_btn); row.addWidget(self.clear_btn)
-        layout = QVBoxLayout(self); layout.addWidget(self.text); layout.addLayout(row)
-        self.clear_btn.clicked.connect(self.text.clear)
-        self.send_btn.clicked.connect(self._send)
+        super().__init__()
+        self.setObjectName("consolePanel")
 
-    def append(self, text, kind="INFO"):
-        self.text.append(f"[{kind}] {text}")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(8)
 
-    def _send(self):
-        raw = self.input.text().strip()
-        if not raw:
-            return
-        try:
-            pkt = json.loads(raw)
-            if not isinstance(pkt, dict):
-                raise ValueError("JSON must be an object")
-            self.raw_command_requested.emit(pkt)
-            self.input.clear()
-        except Exception as exc:
-            self.append(f"Raw JSON error: {exc}", "ERROR")
+        header = QHBoxLayout()
+        title = QLabel("⌁  TRANSMISSION LOG")
+        title.setObjectName("panelTitle")
+        header.addWidget(title)
+        header.addStretch(1)
+        self.clear_btn = QPushButton("CLEAR LOG")
+        self.clear_btn.setObjectName("clearLogButton")
+        self.clear_btn.clicked.connect(self.clear)
+        header.addWidget(self.clear_btn)
+        layout.addLayout(header)
+
+        self.text = QTextEdit()
+        self.text.setObjectName("transmissionLog")
+        self.text.setReadOnly(True)
+        self.text.setMinimumHeight(170)
+        layout.addWidget(self.text)
+
+    def append(self, payload: str, label: str = "COORDINATES", kind: str = "TX"):
+        stamp = datetime.now().strftime("%H:%M:%S")
+        safe_payload = payload.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        self.text.append(
+            f'<span style="color:#aab8ca">{stamp}</span>&nbsp;&nbsp;'
+            f'<span style="color:#5aa0ff;font-weight:700">{kind}</span>&nbsp;&nbsp;'
+            f'<span style="color:#ecf2f9;font-family:Consolas">{safe_payload}</span>&nbsp;&nbsp;'
+            f'<span style="color:#53d98c;font-weight:700">{label}</span>'
+        )
+        scrollbar = self.text.verticalScrollBar()
+        scrollbar.setValue(scrollbar.maximum())
+
+    def append_error(self, text: str):
+        self.append(text, label="ERROR", kind="!")
+
+    def clear(self):
+        self.text.clear()

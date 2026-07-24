@@ -5,7 +5,6 @@ from PySide6.QtWidgets import (
 
 
 def parse_endpoint(text: str, default_port: int) -> tuple[str, int]:
-    """Accept either a plain IPv4/hostname or a convenient host:port value."""
     endpoint = text.strip()
     if not endpoint:
         raise ValueError("Enter an ESP32 IP address")
@@ -28,32 +27,36 @@ class ConnectionPanel(QGroupBox):
     disconnect_requested = Signal()
 
     def __init__(self):
-        super().__init__("ESP32 UDP Link")
-        self.setMinimumHeight(112)
+        super().__init__("CONNECTION")
+        self.setObjectName("connectionPanel")
+
         self.host_input = QLineEdit("192.168.4.1")
-        self.host_input.setPlaceholderText("127.0.0.1 or 127.0.0.1:4210")
+        self.host_input.setPlaceholderText("ESP32 IP address")
         self.port_input = QSpinBox()
         self.port_input.setRange(1, 65535)
         self.port_input.setValue(4210)
 
-        self.connect_btn = QPushButton("Connect")
-        self.disconnect_btn = QPushButton("Disconnect")
+        self.connect_btn = QPushButton("CONNECT")
+        self.connect_btn.setObjectName("connectButton")
+        self.connect_btn.setMinimumHeight(46)
+        self.disconnect_btn = QPushButton("DISCONNECT")
+        self.disconnect_btn.setObjectName("disconnectButton")
+        self.disconnect_btn.setMinimumHeight(40)
         self.status_label = QLabel("Not connected")
         self.status_label.setAlignment(Qt.AlignCenter)
-        self.status_label.setMinimumWidth(190)
 
         layout = QGridLayout(self)
-        layout.setContentsMargins(16, 18, 16, 14)
+        layout.setContentsMargins(14, 22, 14, 14)
         layout.setHorizontalSpacing(10)
         layout.setVerticalSpacing(10)
-        layout.addWidget(QLabel("ESP32 IP"), 0, 0)
+        layout.addWidget(QLabel("IP Address"), 0, 0)
         layout.addWidget(self.host_input, 0, 1)
-        layout.addWidget(QLabel("UDP Port"), 0, 2)
-        layout.addWidget(self.port_input, 0, 3)
-        layout.addWidget(self.status_label, 1, 0, 1, 2)
-        layout.addWidget(self.connect_btn, 1, 2)
-        layout.addWidget(self.disconnect_btn, 1, 3)
-        layout.setColumnStretch(1, 2)
+        layout.addWidget(QLabel("Port"), 1, 0)
+        layout.addWidget(self.port_input, 1, 1)
+        layout.addWidget(self.connect_btn, 2, 0, 1, 2)
+        layout.addWidget(self.disconnect_btn, 3, 0, 1, 2)
+        layout.addWidget(self.status_label, 4, 0, 1, 2)
+        layout.setColumnStretch(1, 1)
 
         self.connect_btn.clicked.connect(self._request_connect)
         self.disconnect_btn.clicked.connect(self.disconnect_requested.emit)
@@ -74,10 +77,7 @@ class ConnectionPanel(QGroupBox):
         self.port_input.setEnabled(not connected)
         self.connect_btn.setEnabled(not connected)
         self.disconnect_btn.setEnabled(connected)
-        self.set_status(
-            "UDP ready — delivery unconfirmed" if connected else "Not connected",
-            ready=connected,
-        )
+        self.set_status("UDP ready" if connected else "Not connected", ready=connected)
 
     def set_status(self, text: str, ready: bool):
         self.status_label.setText(text)
