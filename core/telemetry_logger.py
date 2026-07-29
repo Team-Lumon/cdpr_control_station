@@ -26,6 +26,7 @@ class TelemetryLogger:
         fieldnames = ["timestamp", "state", "armed"]
         fieldnames += [f"pose_{k}" for k in POSE_KEYS]
         fieldnames += [f"target_{k}" for k in POSE_KEYS]
+        fieldnames += [f"tension_{i}" for i in range(1, 7)]
         fieldnames += [f"encoder_{i}" for i in range(1, 7)]
         fieldnames += [f"length_{i}" for i in range(1, 7)]
         fieldnames += [f"current_{i}" for i in range(1, 7)]
@@ -56,7 +57,7 @@ class TelemetryLogger:
         for k in POSE_KEYS:
             row[f"pose_{k}"] = pose.get(k, "")
             row[f"target_{k}"] = target.get(k, "")
-        for prefix in ("encoder", "length", "current"):
+        for prefix in ("tension", "encoder", "length", "current"):
             values = packet.get(prefix) or []
             for i in range(6):
                 row[f"{prefix}_{i+1}"] = values[i] if i < len(values) else ""

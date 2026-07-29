@@ -1,83 +1,88 @@
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel, QPushButton
-try:
-    from serial.tools import list_ports
-except Exception:
-    list_ports = None
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QGridLayout, QGroupBox, QLabel, QLineEdit, QPushButton, QSpinBox,
+)
+
+
+def parse_endpoint(text: str, default_port: int) -> tuple[str, int]:
+    endpoint = text.strip()
+    if not endpoint:
+        raise ValueError("Enter an ESP32 IP address")
+    host = endpoint
+    port = int(default_port)
+    if endpoint.count(":") == 1:
+        possible_host, possible_port = endpoint.rsplit(":", 1)
+        if possible_port.isdigit():
+            host = possible_host.strip()
+            port = int(possible_port)
+    if not host:
+        raise ValueError("Enter an ESP32 IP address")
+    if not 1 <= port <= 65535:
+        raise ValueError("UDP port must be between 1 and 65535")
+    return host, port
 
 
 class ConnectionPanel(QGroupBox):
-    connect_requested = Signal(str, int, bool)
+    connect_requested = Signal(str, int)
     disconnect_requested = Signal()
 
     def __init__(self):
-        super().__init__("Connection")
-        self.setMaximumHeight(92)
-        self.port_combo = QComboBox()
-        self.port_combo.setMinimumWidth(220)
-        self.baud_combo = QComboBox()
-        self.baud_combo.setEditable(True)
-        self.baud_combo.addItems(["115200", "230400", "460800", "921600"])
-        self.refresh_btn = QPushButton("Refresh")
-        self.connect_btn = QPushButton("Connect")
-        self.disconnect_btn = QPushButton("Disconnect")
-        self.sim_check = QCheckBox("Simulator")
-        self.status_label = QLabel("Disconnected")
-        self.status_label.setObjectName("statusPillDisconnected")
-        self.status_label.setMinimumWidth(120)
-        self.status_label.setAlignment(QtAlignCenter())
+        super().__init__("CONNECTION")
+        self.setObjectName("connectionPanel")
 
-        row = QHBoxLayout(self)
-        row.setContentsMargins(10, 12, 10, 8)
-        row.setSpacing(8)
-        row.addWidget(QLabel("Port")); row.addWidget(self.port_combo, 2); row.addWidget(self.refresh_btn)
-        row.addSpacing(8); row.addWidget(QLabel("Baud")); row.addWidget(self.baud_combo)
-        row.addWidget(self.sim_check); row.addStretch(1)
-        row.addWidget(self.status_label); row.addWidget(self.connect_btn); row.addWidget(self.disconnect_btn)
+        self.host_input = QLineEdit("192.168.4.1")
+        self.host_input.setPlaceholderText("ESP32 IP address")
+        self.port_input = QSpinBox()
+        self.port_input.setRange(1, 65535)
+        self.port_input.setValue(4210)
 
-        self.refresh_btn.clicked.connect(self.refresh_ports)
-        self.connect_btn.clicked.connect(self._connect)
+        self.connect_btn = QPushButton("CONNECT")
+        self.connect_btn.setObjectName("connectButton")
+        self.connect_btn.setMinimumHeight(46)
+        self.disconnect_btn = QPushButton("DISCONNECT")
+        self.disconnect_btn.setObjectName("disconnectButton")
+        self.disconnect_btn.setMinimumHeight(40)
+        self.status_label = QLabel("Not connected")
+        self.status_label.setAlignment(Qt.AlignCenter)
+
+        layout = QGridLayout(self)
+        layout.setContentsMargins(14, 22, 14, 14)
+        layout.setHorizontalSpacing(10)
+        layout.setVerticalSpacing(10)
+        layout.addWidget(QLabel("IP Address"), 0, 0)
+        layout.addWidget(self.host_input, 0, 1)
+        layout.addWidget(QLabel("Port"), 1, 0)
+        layout.addWidget(self.port_input, 1, 1)
+        layout.addWidget(self.connect_btn, 2, 0, 1, 2)
+        layout.addWidget(self.disconnect_btn, 3, 0, 1, 2)
+        layout.addWidget(self.status_label, 4, 0, 1, 2)
+        layout.setColumnStretch(1, 1)
+
+        self.connect_btn.clicked.connect(self._request_connect)
         self.disconnect_btn.clicked.connect(self.disconnect_requested.emit)
-        self.sim_check.toggled.connect(self._sim_toggled)
-        self.refresh_ports()
         self.set_connected(False)
 
-    def refresh_ports(self):
-        current = self.port_combo.currentText()
-        self.port_combo.clear()
-        ports = [p.device for p in list_ports.comports()] if list_ports else []
-        self.port_combo.addItems(ports or ["No ports found"])
-        if current:
-            idx = self.port_combo.findText(current)
-            if idx >= 0:
-                self.port_combo.setCurrentIndex(idx)
-
-    def _sim_toggled(self, checked):
-        self.port_combo.setEnabled(not checked)
-        self.refresh_btn.setEnabled(not checked)
-
-    def _connect(self):
+    def _request_connect(self):
         try:
-            baud = int(self.baud_combo.currentText())
-        except ValueError:
-            self.set_connected(False, "Bad baud")
+            host, port = parse_endpoint(self.host_input.text(), self.port_input.value())
+        except ValueError as exc:
+            self.set_status(str(exc), ready=False)
             return
-        port = "SIMULATOR" if self.sim_check.isChecked() else self.port_combo.currentText()
-        if port == "No ports found" and not self.sim_check.isChecked():
-            self.set_connected(False, "No ports")
-            return
-        self.connect_requested.emit(port, baud, self.sim_check.isChecked())
+        self.host_input.setText(host)
+        self.port_input.setValue(port)
+        self.connect_requested.emit(host, port)
 
-    def set_connected(self, connected: bool, text: str | None = None):
+    def set_connected(self, connected: bool):
+        self.host_input.setEnabled(not connected)
+        self.port_input.setEnabled(not connected)
         self.connect_btn.setEnabled(not connected)
         self.disconnect_btn.setEnabled(connected)
-        self.sim_check.setEnabled(not connected)
-        self.status_label.setText(text or ("Connected" if connected else "Disconnected"))
-        self.status_label.setObjectName("statusPillConnected" if connected else "statusPillDisconnected")
+        self.set_status("UDP ready" if connected else "Not connected", ready=connected)
+
+    def set_status(self, text: str, ready: bool):
+        self.status_label.setText(text)
+        self.status_label.setObjectName(
+            "statusPillConnected" if ready else "statusPillDisconnected"
+        )
         self.status_label.style().unpolish(self.status_label)
         self.status_label.style().polish(self.status_label)
-
-
-def QtAlignCenter():
-    from PySide6.QtCore import Qt
-    return Qt.AlignCenter

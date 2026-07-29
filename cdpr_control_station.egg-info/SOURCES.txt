@@ -13,6 +13,7 @@ core/robot_state.py
 core/serial_worker.py
 core/simulator.py
 core/telemetry_logger.py
+core/udp_worker.py
 tests/test_control_station.py
 ui/__init__.py
 ui/connection_panel.py

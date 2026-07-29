@@ -1,13 +1,13 @@
 import csv
 import json
 import os
+import socket
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QTabWidget
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -15,6 +15,9 @@ if str(ROOT) not in sys.path:
 
 from core.protocol import ProtocolBuilder, encode_packet, decode_line
 from core.telemetry_logger import TelemetryLogger
+from core.udp_worker import UdpCoordinateWorker, format_coordinate, format_coordinate_list
+from mock_esp32_receiver import parse_coordinate
+from ui.connection_panel import parse_endpoint
 from ui.main_window import MainWindow
 
 
@@ -67,40 +70,128 @@ class TelemetryLoggerTests(unittest.TestCase):
         self.assertEqual(rows[0]["tension_6"], "17")
 
 
-class MainWindowSimulatorTests(unittest.TestCase):
+class UdpCoordinateWorkerTests(unittest.TestCase):
+    def test_coordinate_format_matches_esp32_receiver(self):
+        self.assertEqual(
+            format_coordinate({"x": 150.25, "y": 85.0, "z": 0.0}),
+            "(150.25,85.0,0.0)",
+        )
+
+    def test_move_pose_sends_xyz_datagram(self):
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        receiver.bind(("127.0.0.1", 0))
+        receiver.settimeout(1.0)
+        host, port = receiver.getsockname()
+        worker = UdpCoordinateWorker()
+        try:
+            worker.connect_port(host, port)
+            worker.send_command({
+                "cmd": "coords",
+                "coordinates": [
+                    [0.25, -0.5, 0.3],
+                    [0.5, -0.75, 0.35],
+                ],
+            })
+            payload, _sender = receiver.recvfrom(255)
+        finally:
+            worker.disconnect_port()
+            receiver.close()
+        self.assertEqual(payload.decode("utf-8"), "[{0.25,-0.5,0.3},{0.5,-0.75,0.35}]")
+
+    def test_calibrate_sends_command_only_datagram(self):
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        receiver.bind(("127.0.0.1", 0))
+        receiver.settimeout(1.0)
+        host, port = receiver.getsockname()
+        worker = UdpCoordinateWorker()
+        try:
+            worker.connect_port(host, port)
+            worker.send_command({
+                "cmd": "c",
+            })
+            payload, _sender = receiver.recvfrom(255)
+        finally:
+            worker.disconnect_port()
+            receiver.close()
+        self.assertEqual(payload.decode("utf-8"), "c")
+
+    def test_mock_receiver_accepts_and_validates_app_payload(self):
+        self.assertEqual(parse_coordinate("(150.25,85.0,0.0)"), (150.25, 85.0, 0.0))
+        with self.assertRaises(ValueError):
+            parse_coordinate("150.25,85.0")
+
+    def test_connection_accepts_host_with_port(self):
+        self.assertEqual(parse_endpoint("127.0.0.1:4210", 9999), ("127.0.0.1", 4210))
+        self.assertEqual(parse_endpoint("192.168.4.1", 4210), ("192.168.4.1", 4210))
+
+
+class MinimalUdpWindowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         cls.app = QApplication.instance() or QApplication(sys.argv)
 
-    def test_simulator_connect_move_and_disconnect_stop_logging(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            window = MainWindow()
-            window.logger = TelemetryLogger(tmp)
-            window.connect_backend("SIMULATOR", 115200, True)
+    def test_dashboard_has_home_and_soft_limited_coordinates(self):
+        window = MainWindow()
+        try:
+            self.assertTrue(hasattr(window, "console_panel"))
+            self.assertTrue(hasattr(window, "home_btn"))
+            self.assertEqual(len(window.pose_panel.points), 1)
+            for axis in ("x", "y", "z"):
+                field = window.pose_panel.points[0][axis]
+                self.assertEqual(field.minimum(), -1.0)
+                self.assertEqual(field.maximum(), 1.0)
+            self.assertFalse(window.home_btn.isEnabled())
+            self.assertFalse(window.run_btn.isEnabled())
+        finally:
+            window.close()
 
-            def start_sequence():
-                window.start_logging()
-                window.send_command(
-                    window.protocol.move_pose(
-                        {"x": 0.02, "y": -0.01, "z": 0.32, "roll": 0.01, "pitch": 0, "yaw": 0.02},
-                        0.05,
-                    )
-                )
+    def test_home_sends_sentinel_coordinate(self):
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        receiver.bind(("127.0.0.1", 0))
+        receiver.settimeout(1.0)
+        host, port = receiver.getsockname()
+        window = MainWindow()
+        try:
+            window.connect_udp(host, port)
+            self.assertTrue(window.home_btn.isEnabled())
+            window.home_btn.click()
+            payload, _sender = receiver.recvfrom(255)
+        finally:
+            window.disconnect_udp()
+            receiver.close()
+        self.assertEqual(payload.decode("utf-8"), "[{-1.0,-1.0,-1.0}]")
 
-            def finish():
-                window.disconnect_backend()
-                self.app.quit()
+    def test_coordinate_send_uses_normal_float_format(self):
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        receiver.bind(("127.0.0.1", 0))
+        receiver.settimeout(1.0)
+        host, port = receiver.getsockname()
+        window = MainWindow()
+        try:
+            window.connect_udp(host, port)
+            point = window.pose_panel.points[0]
+            point["x"].setValue(1.0)
+            point["y"].setValue(-0.5)
+            point["z"].setValue(0.25)
+            window.pose_panel.send_btn.click()
+            payload, _sender = receiver.recvfrom(255)
+        finally:
+            window.disconnect_udp()
+            receiver.close()
+        self.assertEqual(payload.decode("utf-8"), "[{1.0,-0.5,0.25}]")
 
-            QTimer.singleShot(100, start_sequence)
-            QTimer.singleShot(900, finish)
-            self.app.exec()
 
-            self.assertFalse(window.connected)
-            self.assertFalse(window.logger.active)
-            csv_files = list(Path(tmp).glob("cdpr_telemetry_*.csv"))
-            self.assertEqual(len(csv_files), 1)
-            self.assertGreater(len(csv_files[0].read_text(encoding="utf-8").splitlines()), 2)
+class SoftLimitTests(unittest.TestCase):
+    def test_transport_rejects_coordinate_above_soft_limit(self):
+        with self.assertRaises(ValueError):
+            format_coordinate_list([[1.01, 0.0, 0.0]])
+
+    def test_transport_accepts_limit_boundaries(self):
+        self.assertEqual(
+            format_coordinate_list([[-1.0, 1.0, 0.0]]),
+            "[{-1.0,1.0,0.0}]",
+        )
 
 
 if __name__ == "__main__":
